@@ -69,17 +69,25 @@ export const formError = {
 
 ## Translation source
 
-Translations come from a **Google spreadsheet**, pulled with [lokse](https://github.com/AckeeCZ/lokse)
-and committed:
+Translations come from the project's **Google spreadsheet**, pulled with
+[lokse](https://github.com/AckeeCZ/lokse) and committed:
 
 ```javascript
+// lokse.config.js
 module.exports = {
-    sheetId: '1yM462DexFQfYniP2HoKtBnxrWnq9epKjfMzuHkwvwKI',
-    dir: 'src/localization/translations',
-    languages: Object.values(languages),
-    column: 'key_app',
+    sheetId: '<google-sheet-id>',             // from the sheet URL: docs.google.com/spreadsheets/d/<google-sheet-id>/
+    dir: 'src/modules/intl/translations',     // wherever the intl module keeps its JSON
+    languages: ['cs', 'en'],                  // one column per language in the sheet
+    column: '<key-column>',                   // the sheet column holding the keys
     splitTranslations: true,
 };
+```
+
+When one sheet serves several clients (app, web, backend e-mails), give each its own key column so
+every client pulls only its own keys.
+
+```jsonc
+"localize": "lokse update"
 ```
 
 ```
