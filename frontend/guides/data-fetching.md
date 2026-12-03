@@ -11,7 +11,7 @@ The API module owns the whole pipeline:
 modules/api/            # or packages/api in a monorepo
     open-api/           # the OpenAPI documents (committed)
     codegen/            # generated output (committed, never edited)
-        smarty/
+        <project-name>/
             endpoints.ts
             model/
     fetcher/            # the mutator Orval calls
@@ -25,7 +25,7 @@ Generate one namespace per API the app talks to, and build the output config fro
 namespaces cannot drift:
 
 ```typescript
-type ApiNamespace = 'smarty' | 'ares';
+type ApiNamespace = '<project-name>' | '<third-party-api>';
 
 const outputDirectory = './src/modules/api/codegen';
 
@@ -46,8 +46,8 @@ const createOutput = (namespace: ApiNamespace) =>
     }) as const satisfies Options['output'];
 
 export default defineConfig({
-    api: { input: './src/modules/api/open-api/smarty-openapi.json', output: createOutput('smarty') },
-    ares: { input: './src/modules/api/open-api/ares-openapi.json', output: createOutput('ares') },
+    api: { input: './src/modules/api/open-api/<project-name>-openapi.json', output: createOutput('<project-name>') },
+    '<third-party-api>': { input: './src/modules/api/open-api/<third-party-api>-openapi.json', output: createOutput('<third-party-api>') },
 });
 ```
 

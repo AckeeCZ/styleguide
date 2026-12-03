@@ -90,9 +90,9 @@ genuinely app-wide state belongs outside a module.
 - **Server data** → TanStack Query (above).
 - **Form state** → react-hook-form. A form in a store is a form that fights its own validation.
 - **State one component uses** → `useState`. Global by default is how a codebase becomes untestable.
-- **State a subtree shares but the app does not** → React context. Contexts are used in both projects
-  for exactly this (auth storage, current language, filter sync) and stay cheaper than a store when
-  the value is stable.
+- **State a subtree shares but the app does not** → React context. Use it for
+  exactly this (auth storage, current language, filter sync) — it stays cheaper than a store when the
+  value is stable.
 
 ## Persistence
 
