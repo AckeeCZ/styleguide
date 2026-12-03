@@ -186,26 +186,29 @@ SignInPage/
 ### Submission hooks own the side effects
 
 A form's submit hook is where navigation, storage writes and error mapping belong — the component
-stays a form:
+stays a form. It takes `setError` from the screen's form instance and returns the handler for
+`handleSubmit` (see [Forms](./forms.md#creating-the-form)):
 
 ```typescript
-export function useSignInSubmit() {
+export function useSignInSubmit({ setError }: Pick<UseFormReturn<SignInFormValues>, 'setError'>) {
     const navigation = useNavigation();
-    const { setError } = useFormContext<SignInSchemaType>();
+    const { mutateAsync: signIn } = usePostApiV1AuthLogin();
 
-    return usePostApiV1AuthLogin({
-        mutation: {
-            onSuccess: async response => {
-                await setAccessToken(response.data.token);
-                navigation.dispatch(await postSignInRedirect());
-            },
-            onError: (error: Error) => {
-                setError('root', { message: error.message || 'general.error' });
-            },
-        },
-    });
+    return async (data: SignInFormOutput) => {
+        try {
+            const response = await signIn({ data });
+
+            await setAccessToken(response.data.token);
+            navigation.dispatch(await postSignInRedirect());
+        } catch (error) {
+            setError('root', { message: (error instanceof Error && error.message) || 'general.error' });
+        }
+    };
 }
 ```
+
+Await the mutation (`mutateAsync`) and catch inside the handler. `isSubmitting` then covers the whole
+request, and a failed request becomes a form error instead of an unhandled rejection.
 
 ## Comments
 

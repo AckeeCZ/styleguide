@@ -11,7 +11,7 @@ The API module owns the whole pipeline:
 modules/api/            # or packages/api in a monorepo
     open-api/           # the OpenAPI documents (committed)
     codegen/            # generated output (committed, never edited)
-        smarty/
+        <project-name>/
             endpoints.ts
             model/
     fetcher/            # the mutator Orval calls
@@ -25,7 +25,7 @@ Generate one namespace per API the app talks to, and build the output config fro
 namespaces cannot drift:
 
 ```typescript
-type ApiNamespace = 'smarty' | 'ares';
+type ApiNamespace = '<project-name>' | '<third-party-api>';
 
 const outputDirectory = './src/modules/api/codegen';
 
@@ -46,8 +46,8 @@ const createOutput = (namespace: ApiNamespace) =>
     }) as const satisfies Options['output'];
 
 export default defineConfig({
-    api: { input: './src/modules/api/open-api/smarty-openapi.json', output: createOutput('smarty') },
-    ares: { input: './src/modules/api/open-api/ares-openapi.json', output: createOutput('ares') },
+    api: { input: './src/modules/api/open-api/<project-name>-openapi.json', output: createOutput('<project-name>') },
+    '<third-party-api>': { input: './src/modules/api/open-api/<third-party-api>-openapi.json', output: createOutput('<third-party-api>') },
 });
 ```
 
@@ -68,42 +68,90 @@ Regenerate with a script that also formats, so the diff is real changes and not 
 
 ## The fetcher (mutator)
 
-One fetcher per API namespace, built on [`up-fetch`](https://github.com/L-Blondy/up-fetch) over the
-platform `fetch`. Create the instance lazily and reuse it:
+One fetcher per API namespace, built on [`ky`](https://github.com/sindresorhus/ky) over the platform
+`fetch`. Create the instance lazily and reuse it:
 
 ```typescript
-let upFetchInstance: UpFetch | null = null;
+let kyInstance: KyInstance | null = null;
 
 export const api = () => {
-    if (!upFetchInstance) {
-        upFetchInstance = up(fetch, () => ({
+    if (!kyInstance) {
+        kyInstance = ky.create({
             timeout: 30000,
-            serializeParams: params => stringify(params, { encode: false, arrayFormat: 'comma' }),
-            parseResponse: async (response: Response) => {
-                if (response.status === 204) {
-                    return { data: null, response };
-                }
-
-                return { data: await response.json(), response };
-            },
-        }));
+            // TanStack Query owns retries; ky only re-sends a request after a token refresh
+            retry: { limit: 1, methods: [] },
+        });
     }
 
-    return upFetchInstance;
+    return kyInstance;
 };
 ```
 
-The mutator returns `{ data, response }` — keeping the raw `Response` means headers (pagination,
-correlation ids) stay reachable without a second mechanism.
+**Turn off ky's own retries.** By default ky retries `GET`, `PUT` and `DELETE` twice on
+408/429/5xx. TanStack Query retries a failed query three times on top of that, so leaving both on
+turns one failure into up to twelve requests. `methods: []` switches ky's retries off, and
+`limit: 1` leaves room for the one forced retry after a token refresh (below).
 
-Auth belongs here, not at call sites: attach the bearer token before the request, and handle `401`
-by refreshing once and retrying, or logging out when there is no refresh token.
+The mutator Orval calls builds the query string and unwraps the body:
 
 ```typescript
-if (isResponseError(error) && error.status === 401) {
-    /* refresh the token, or log out */
-}
+export const fetcher = async <TData>({ url, method, params, data, headers, signal }: MutatorConfig) => {
+    const query = stringify(params, { encode: false, arrayFormat: 'comma', addQueryPrefix: true });
+
+    const response = await api()(`${url}${query}`, { method, headers, signal, json: data });
+
+    return { data: response.status === 204 ? null : ((await response.json()) as TData), response };
+};
 ```
+
+- Build the query with `qs` and append it to the URL yourself. ky's `searchParams` option goes
+  through `URLSearchParams`, which encodes the commas of `arrayFormat: 'comma'` as `%2C`.
+- The mutator returns `{ data, response }` — keeping the raw `Response` means headers (pagination,
+  correlation ids) stay reachable without a second mechanism.
+- A non-2xx response throws `HTTPError`. Its body is already parsed in `error.data`, so read that,
+  not `error.response.json()`.
+
+Auth belongs here, not at call sites: attach the bearer token before the request, and handle `401`
+by refreshing once and retrying, or logging out when there is no refresh token:
+
+```typescript
+ky.create({
+    // ...
+    hooks: {
+        beforeRequest: [
+            ({ request }) => {
+                const token = getAccessToken();
+
+                if (token) {
+                    request.headers.set('Authorization', `Bearer ${token}`);
+                }
+            },
+        ],
+        afterResponse: [
+            async ({ request, response, retryCount }) => {
+                if (response.status !== 401 || retryCount > 0) {
+                    return;
+                }
+
+                // logs out and returns null when there is no refresh token
+                const token = await refreshAccessToken();
+
+                if (!token) {
+                    return;
+                }
+
+                const headers = new Headers(request.headers);
+                headers.set('Authorization', `Bearer ${token}`);
+
+                return ky.retry({ request: new Request(request, { headers }) });
+            },
+        ],
+    },
+});
+```
+
+`beforeRequest` runs once, not on retries — that is why the retry carries its own `Request` with
+the new header. The `retryCount > 0` guard stops a refresh loop when the new token is rejected too.
 
 In a monorepo, keep the API package free of app-specific knowledge by injecting it at startup:
 
@@ -111,7 +159,7 @@ In a monorepo, keep the API package free of app-specific knowledge by injecting 
 initializeApi({
     baseUrl: process.env.EXPO_PUBLIC_API_ORIGIN,
     getHeaders: getAuthHeaders,
-    onResponseError: handleUnauthorized,
+    onUnauthorized: handleUnauthorized,
 });
 ```
 
