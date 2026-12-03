@@ -94,11 +94,15 @@ every client pulls only its own keys.
 yarn localize     # pull the current sheet into the repo
 ```
 
-Rules that follow from this:
+The sheet stays the source of truth, but new keys start in the code. Rules that follow from this:
 
-- **Never hand-edit the generated JSON** — the next `localize` overwrites it. Change the sheet.
+- **Add and change keys straight in the JSON.** Whoever builds the feature — you or an agent — writes
+  the key into the translation files next to the code that uses it. `MessageKey` picks it up at once,
+  so the feature typechecks without a round trip through the sheet.
+- **Push the keys to the sheet before the MR.** The `lokse-sync` skill (`fe-lokse-sync` plugin)
+  writes new keys to the sheet, highlights them for translator review and runs `lokse update`. A key
+  that lives only in the JSON disappears with the next `localize`.
 - **Commit the pulled files.** Builds, typecheck and the `MessageKey` type all depend on them.
-- **Add the key to the sheet before using it**, so the app never ships a raw key as UI.
 
 ## Key naming
 
@@ -148,7 +152,7 @@ component produces wrong grammar in both.
 ## Rules
 
 - ❌ No string literal rendered to the user.
-- ❌ No hand-edited translation JSON.
+- ❌ No key that exists only in the JSON at merge time — sync it to the sheet first.
 - ❌ No manual plural or date formatting.
 - ✅ Keys typed against the translation file.
-- ✅ Key added to the spreadsheet first, then used.
+- ✅ New keys added in the JSON and synced to the spreadsheet in the same MR.
