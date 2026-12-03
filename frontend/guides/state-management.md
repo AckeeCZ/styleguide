@@ -98,4 +98,5 @@ genuinely app-wide state belongs outside a module.
 
 Some state must outlive the process — language, onboarding completion, tokens. That is a storage
 question, not a state question, and the answer differs by sensitivity: see
-[Storage & secrets](./storage-and-secrets.md).
+[Secrets & environment](./secrets-and-env.md) and, on React Native,
+[Secure storage](./react-native/secure-storage.md).
