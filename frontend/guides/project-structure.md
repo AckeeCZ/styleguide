@@ -94,7 +94,7 @@ directly and say why in a comment.
 | Hook file            | camelCase, `use` prefix       | `useSignInSubmit.ts`                 |
 | Props type           | `<ComponentName>Props`        | `ButtonProps`, never `Props`         |
 | Store hook           | `use<Domain>Store`            | `useFiltersStore`                    |
-| Schema               | `<name>Schema` + `<Name>SchemaType` | `signInSchema`, `SignInSchemaType` |
+| Schema and its types | `<name>Schema` + `<Name>FormValues` / `<Name>FormOutput` | `signInSchema`, `SignInFormValues`, `SignInFormOutput` |
 | Constants and enums  | see [Backend coding guide](../../backend/guides/code.md#naming-conventions) | `MAX_CHARACTERS`, `QueryKey.ORDER_SUMMARY` |
 
 The [naming rules in the backend guide](../../backend/guides/code.md#naming-conventions) are language
@@ -124,7 +124,7 @@ Relative imports are correct — and preferred — *inside* one component folder
 
 ```typescript
 import { SignInForm } from './SignInForm';
-import type { SignInSchemaType } from '../schemas';
+import type { SignInFormValues } from '../schemas';
 ```
 
 Configure the alias once in `tsconfig.json` (`baseUrl: "src"` + `paths`) and let Jest reuse it with
