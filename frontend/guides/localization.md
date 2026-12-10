@@ -76,7 +76,7 @@ Translations come from the project's **Google spreadsheet**, pulled with
 // lokse.config.js
 module.exports = {
     sheetId: '<google-sheet-id>',             // from the sheet URL: docs.google.com/spreadsheets/d/<google-sheet-id>/
-    dir: 'src/modules/intl/translations',     // wherever the intl module keeps its JSON
+    dir: 'src/localization/translations',     // see Project structure
     languages: ['cs', 'en'],                  // one column per language in the sheet
     column: '<key-column>',                   // the sheet column holding the keys
     splitTranslations: true,

@@ -100,8 +100,8 @@ export const useAppForm = <TSchema extends FormSchema>(schema: TSchema, options?
 
 - **The screen gets the instance back.** `handleSubmit`, `setError`, `reset` and `formState` are
   right there — no extra component just to reach them through context.
-- **`mode: 'onTouched'`** — a field is first validated when the user leaves it, then on every change
-  until it is valid. `onChange` would flag an email as invalid after the first letter and re-render
+- **`mode: 'onTouched'`** — a field is first validated when the user leaves it, and from then on
+  on every change. `onChange` would flag an email as invalid after the first letter and re-render
   on every keystroke.
 - **`resolver` comes last**, so options cannot replace it by accident.
 
