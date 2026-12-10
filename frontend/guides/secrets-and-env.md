@@ -6,13 +6,19 @@ platform-agnostic half:
 - **React Native** — credentials go in the Keychain / Keystore, see
   [Secure storage](./react-native/secure-storage.md).
 - **Web** — the app should not hold the token at all: an httpOnly cookie set by the backend, never
-  `localStorage`.
+  `localStorage`. The fetcher then sends `credentials: 'include'` instead of an `Authorization`
+  header (see [API & data fetching](./data-fetching.md#the-fetcher-mutator)), and the token
+  accessors below do not exist.
 
 ## Wrap the storage, don't call it inline
 
-Every key gets a typed accessor in one module, so no component ever types a key string:
+Every key gets a typed accessor in one module, so no component ever types a key string. The example
+is React Native's `expo-secure-store`; on another platform only the import and the three calls
+change, the accessor names and signatures stay:
 
 ```typescript
+import * as SecureStore from 'expo-secure-store';
+
 export enum SecureStorageKey {
     ACCESS_TOKEN = 'accessToken',
     REFRESH_TOKEN = 'refreshToken',
