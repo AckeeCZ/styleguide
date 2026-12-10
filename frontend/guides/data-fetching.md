@@ -68,8 +68,9 @@ Regenerate with a script that also formats, so the diff is real changes and not 
 
 ## The fetcher (mutator)
 
-One fetcher per API namespace, built on [`ky`](https://github.com/sindresorhus/ky) over the platform
-`fetch`. Create the instance lazily and reuse it:
+One fetcher per API namespace, built on [`ky`](https://github.com/sindresorhus/ky) **v2** over the
+platform `fetch`. The snippets below need v2: ky 1.x passes hook arguments positionally and has no
+`error.data`. Create the instance lazily and reuse it:
 
 ```typescript
 let kyInstance: KyInstance | null = null;
@@ -92,20 +93,34 @@ export const api = () => {
 turns one failure into up to twelve requests. `methods: []` switches ky's retries off, and
 `limit: 1` leaves room for the one forced retry after a token refresh (below).
 
-The mutator Orval calls builds the query string and unwraps the body:
+The mutator Orval calls builds the query string, sends the body and unwraps the response:
 
 ```typescript
+const isRawBody = (data: unknown) =>
+    data instanceof FormData || data instanceof URLSearchParams || data instanceof Blob;
+
 export const fetcher = async <TData>({ url, method, params, data, headers, signal }: MutatorConfig) => {
     const query = stringify(params, { encode: false, arrayFormat: 'comma', addQueryPrefix: true });
 
-    const response = await api()(`${url}${query}`, { method, headers, signal, json: data });
+    const response = await api()(`${url}${query}`, {
+        method,
+        headers,
+        signal,
+        ...(isRawBody(data) ? { body: data } : { json: data }),
+    });
 
-    return { data: response.status === 204 ? null : ((await response.json()) as TData), response };
+    const text = await response.text();
+
+    return { data: text ? (JSON.parse(text) as TData) : null, response };
 };
 ```
 
 - Build the query with `qs` and append it to the URL yourself. ky's `searchParams` option goes
   through `URLSearchParams`, which encodes the commas of `arrayFormat: 'comma'` as `%2C`.
+- Send `FormData`, `URLSearchParams` and `Blob` as `body`, everything else as `json`. `json` runs
+  `JSON.stringify`, which turns an upload's `FormData` into `{}`.
+- Read the body as text and parse only when there is one. An empty `201` or `202` is a success, and
+  `response.json()` would throw on it.
 - The mutator returns `{ data, response }` — keeping the raw `Response` means headers (pagination,
   correlation ids) stay reachable without a second mechanism.
 - A non-2xx response throws `HTTPError`. Its body is already parsed in `error.data`, so read that,
@@ -115,12 +130,23 @@ Auth belongs here, not at call sites: attach the bearer token before the request
 by refreshing once and retrying, or logging out when there is no refresh token:
 
 ```typescript
+let refreshPromise: Promise<string | null> | null = null;
+
+// Every request that hit the same expired token waits for one refresh
+const refreshOnce = () => {
+    refreshPromise ??= refreshAccessToken().finally(() => {
+        refreshPromise = null;
+    });
+
+    return refreshPromise;
+};
+
 ky.create({
     // ...
     hooks: {
         beforeRequest: [
-            ({ request }) => {
-                const token = getAccessToken();
+            async ({ request }) => {
+                const token = await getAccessToken();
 
                 if (token) {
                     request.headers.set('Authorization', `Bearer ${token}`);
@@ -134,7 +160,7 @@ ky.create({
                 }
 
                 // logs out and returns null when there is no refresh token
-                const token = await refreshAccessToken();
+                const token = await refreshOnce();
 
                 if (!token) {
                     return;
@@ -150,8 +176,16 @@ ky.create({
 });
 ```
 
-`beforeRequest` runs once, not on retries — that is why the retry carries its own `Request` with
-the new header. The `retryCount > 0` guard stops a refresh loop when the new token is rejected too.
+- **`await` the token.** The storage accessors are async; without `await` the header reads
+  `Bearer [object Promise]`.
+- **One refresh for everyone.** A screen with three queries gets three 401s at once. With refresh
+  token rotation, three parallel refreshes means the first wins and the other two log the user out.
+- **`beforeRequest` runs once, not on retries** — that is why the retry carries its own `Request`
+  with the new header. The `retryCount > 0` guard stops a refresh loop when the new token is
+  rejected too. A forced `ky.retry()` ignores `retry.methods`, so `methods: []` does not block it.
+
+On web with httpOnly cookie auth (see [Secrets & environment](./secrets-and-env.md)) the app never
+holds a token: drop both hooks and set `credentials: 'include'` on the instance instead.
 
 In a monorepo, keep the API package free of app-specific knowledge by injecting it at startup:
 
@@ -241,18 +275,30 @@ One `QueryClient`, created once and provided at the root. Log cache-level failur
 of adding an `onError` to every call:
 
 ```tsx
+const isUnauthorized = (error: unknown) => isHTTPError(error) && error.response.status === 401;
+
 export function AppQueryProvider({ children, dehydratedState, queryClientConfig = {} }: AppQueryProviderProps) {
     const [queryClient] = useState(
-        new QueryClient({
-            queryCache: new QueryCache({ onError: (error, query) => logger.error(error, query) }),
-            mutationCache: new MutationCache({ onError: error => logger.error(error) }),
-            ...queryClientConfig,
-        }),
+        () =>
+            new QueryClient({
+                queryCache: new QueryCache({ onError: (error, query) => logger.error(error, query) }),
+                mutationCache: new MutationCache({ onError: error => logger.error(error) }),
+                defaultOptions: {
+                    queries: {
+                        retry: (failureCount, error) => !isUnauthorized(error) && failureCount < 3,
+                    },
+                },
+                ...queryClientConfig,
+            }),
     );
 
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 ```
+
+- **Never retry a `401`.** The fetcher has already refreshed and retried once. Each query retry
+  would start a fresh ky call and refresh again.
+- Pass a function to `useState`, so the client is created once and not thrown away on every render.
 
 Endpoints with side effects need explicit defaults. If calling an endpoint *does* something — writes
 an audit entry, registers a login — it must not refetch on every mount:
