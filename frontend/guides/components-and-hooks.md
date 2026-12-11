@@ -186,26 +186,35 @@ SignInPage/
 ### Submission hooks own the side effects
 
 A form's submit hook is where navigation, storage writes and error mapping belong — the component
-stays a form:
+stays a form. It takes `setError` from the screen's form instance and returns the handler for
+`handleSubmit` (see [Forms](./forms.md#creating-the-form)):
 
 ```typescript
-export function useSignInSubmit() {
-    const navigation = useNavigation();
-    const { setError } = useFormContext<SignInSchemaType>();
+const signInErrorKey = (error: unknown): MessageKey =>
+    isHTTPError(error) && error.response.status === 401 ? 'signIn.error.invalidCredentials' : 'general.error';
 
-    return usePostApiV1AuthLogin({
-        mutation: {
-            onSuccess: async response => {
-                await setAccessToken(response.data.token);
-                navigation.dispatch(await postSignInRedirect());
-            },
-            onError: (error: Error) => {
-                setError('root', { message: error.message || 'general.error' });
-            },
-        },
-    });
+export function useSignInSubmit({ setError }: Pick<UseFormReturn<SignInFormValues>, 'setError'>) {
+    const navigation = useNavigation();
+    const { mutateAsync: signIn } = usePostApiV1AuthLogin();
+
+    return async (data: SignInFormOutput) => {
+        try {
+            const response = await signIn({ data });
+
+            await setAccessToken(response.data.token);
+            navigation.dispatch(await postSignInRedirect());
+        } catch (error) {
+            setError('root', { message: signInErrorKey(error) });
+        }
+    };
 }
 ```
+
+- Await the mutation (`mutateAsync`) and catch inside the handler. `isSubmitting` then covers the
+  whole request, and a failed request becomes a form error instead of an unhandled rejection.
+- **Map the error to a translation key; never show `error.message`.** ky's message is an English
+  sentence with the status and the full request URL. Decide by `error.response.status`, or by an
+  error code the backend sends in `error.data`, and fall back to `general.error`.
 
 ## Comments
 
